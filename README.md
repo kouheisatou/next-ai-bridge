@@ -1,0 +1,247 @@
+# next-ai-bridge
+
+ブラウザをAPIサーバーに変える、Next.js開発用ライブラリ。
+
+AI駆動開発でUIを作ると崩れがち。このライブラリは、ボタン・入力欄・リンクなどあらゆるUI要素を自動的にREST APIエンドポイントとして公開し、AIがブラウザを操作して結果をスクリーンショットで確認できるようにする。これにより「AIがUIを操作→スクショで確認→コード修正」の自動改善ループが回る。
+
+## 仕組み
+
+```
+npx next-ai-bridge generate
+        │
+        ├── app/api/ai-bridge/actions/button_submit/route.ts   ← 生成されるAPI
+        ├── app/api/ai-bridge/actions/input_email/route.ts
+        ├── app/api/ai-bridge/screenshot/route.ts
+        ├── app/api/ai-bridge/navigate/route.ts
+        └── public/openapi.yml                                 ← 生成されるAPI仕様書
+
+実行時:
+AI → Next.js API Route (localhost:3000) → WebSocket Bridge (:3100) → ブラウザ
+                                                                      ↓
+                                                               操作実行 + スクショ返却
+```
+
+ソースコードをAST解析してインタラクティブ要素を検出し、Next.js API Routeとopenapi.ymlを自動生成する。AIは生成されたOpenAPI仕様を読んでエンドポイントを呼ぶだけでブラウザを操作でき、全レスポンスにスクリーンショットが含まれる。
+
+## セットアップ
+
+### 1. インストール
+
+```bash
+npm install -D next-ai-bridge
+```
+
+### 2. Providerを追加
+
+`app/layout.tsx` を編集し、開発時のみ `<AiBridgeProvider>` でラップする。
+
+```tsx
+import { AiBridgeProvider } from 'next-ai-bridge/provider';
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html>
+      <body>
+        {process.env.NODE_ENV === 'development' ? (
+          <AiBridgeProvider>{children}</AiBridgeProvider>
+        ) : (
+          children
+        )}
+      </body>
+    </html>
+  );
+}
+```
+
+Pages Routerの場合は `_app.tsx` に追加する。
+
+### 3. コード生成
+
+```bash
+npx next-ai-bridge generate
+```
+
+これにより以下が生成される:
+
+- `app/api/ai-bridge/` 配下にAPI Routeファイル群
+- `public/openapi.yml` にOpenAPI仕様
+
+### 4. 起動
+
+ターミナルを2つ開き、それぞれ実行する。
+
+```bash
+# ターミナル1: ブリッジサーバー起動
+npx next-ai-bridge serve
+
+# ターミナル2: Next.js開発サーバー起動
+npm run dev
+```
+
+ブラウザで `http://localhost:3000` を開く。
+
+### 5. AIから操作
+
+AIは以下のURLでAPI仕様を取得できる:
+
+```
+GET http://localhost:3000/api/ai-bridge/spec
+```
+
+## CLIコマンド
+
+### `next-ai-bridge generate`
+
+プロジェクトのソースコードを解析し、API RouteとOpenAPI仕様を生成する。
+
+```bash
+npx next-ai-bridge generate              # AST解析のみ（デフォルト）
+npx next-ai-bridge generate --with-dom   # AST + ブラウザDOMスキャン併用
+npx next-ai-bridge generate --port 3001  # Next.jsのポート指定
+```
+
+`--with-dom` を使う場合は `puppeteer` が必要:
+
+```bash
+npm install -D puppeteer
+```
+
+### `next-ai-bridge serve`
+
+WebSocketブリッジサーバーを起動する。ブラウザとAPI Route間の通信を中継する。
+
+```bash
+npx next-ai-bridge serve              # デフォルト: ポート3100
+npx next-ai-bridge serve --port 3200  # ポート指定
+```
+
+## APIエンドポイント
+
+生成されるエンドポイント一覧。全POSTエンドポイントのレスポンスにはスクリーンショット（base64 PNG）が含まれる。
+
+| メソッド | パス | 説明 |
+|----------|------|------|
+| GET | `/api/ai-bridge/spec` | OpenAPI仕様（YAML）を返す |
+| GET | `/api/ai-bridge/actions` | 利用可能なアクション一覧 |
+| GET | `/api/ai-bridge/health` | ブリッジ・ブラウザ接続状態 |
+| POST | `/api/ai-bridge/actions/{actionId}` | アクション実行（後述） |
+| POST | `/api/ai-bridge/screenshot` | スクリーンショット取得 |
+| POST | `/api/ai-bridge/navigate` | ページ遷移 |
+
+### アクション実行
+
+各アクションは `POST /api/ai-bridge/actions/{actionId}` で実行する。`actionId` はAST解析で自動生成されるセマンティックなID（例: `button_submit`, `input_email`, `link_home`）。
+
+**クリック（パラメータなし）:**
+
+```bash
+curl -X POST http://localhost:3000/api/ai-bridge/actions/button_submit
+```
+
+**テキスト入力:**
+
+```bash
+curl -X POST http://localhost:3000/api/ai-bridge/actions/input_email \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "user@example.com", "clear": true}'
+```
+
+**セレクト:**
+
+```bash
+curl -X POST http://localhost:3000/api/ai-bridge/actions/select_country \
+  -H 'Content-Type: application/json' \
+  -d '{"value": "jp"}'
+```
+
+### スクリーンショット
+
+```bash
+# ページ全体
+curl -X POST http://localhost:3000/api/ai-bridge/screenshot
+
+# 特定要素のみ
+curl -X POST http://localhost:3000/api/ai-bridge/screenshot \
+  -H 'Content-Type: application/json' \
+  -d '{"selector": "#main-content"}'
+```
+
+### ページ遷移
+
+```bash
+curl -X POST http://localhost:3000/api/ai-bridge/navigate \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "/about"}'
+```
+
+### レスポンス形式
+
+全アクションのレスポンスは統一フォーマット:
+
+```json
+{
+  "success": true,
+  "actionId": "button_submit",
+  "action": "click",
+  "timestamp": 1710000000000,
+  "screenshot": "iVBORw0KGgo...(base64 PNG)",
+  "pageUrl": "http://localhost:3000/"
+}
+```
+
+エラー時は `success: false` と `error` フィールドが付く。エラー時もスクリーンショットの取得を試みる。
+
+## 明示的なアノテーション
+
+AST解析で検出されない要素（カスタムコンポーネント等）には `data-action` 属性で明示的にマークできる:
+
+```tsx
+<div
+  data-action="open-settings"
+  data-action-type="click"
+  data-action-label="設定パネルを開く"
+>
+  <CustomIcon />
+</div>
+```
+
+## AI自動改善ループの例
+
+AIは以下のサイクルを自動で回せる:
+
+1. `GET /api/ai-bridge/spec` でOpenAPI仕様を取得
+2. `GET /api/ai-bridge/actions` で操作可能なアクション一覧を確認
+3. `POST /api/ai-bridge/screenshot` で現在の画面を確認
+4. UIの問題を検出（レイアウト崩れ、文字切れ等）
+5. ソースコードを修正
+6. `POST /api/ai-bridge/navigate` でページをリロード
+7. `POST /api/ai-bridge/screenshot` で修正結果を確認
+8. まだ問題があれば4に戻る
+
+## 環境変数
+
+| 変数名 | デフォルト | 説明 |
+|--------|-----------|------|
+| `AI_BRIDGE_URL` | `http://localhost:3100` | ブリッジサーバーのURL |
+
+## 生成されるファイル
+
+`npx next-ai-bridge generate` で生成されるファイルはすべて先頭に `// Auto-generated by next-ai-bridge - DO NOT EDIT` コメントが付く。再生成で上書きされるため、手動編集は避けること。
+
+`.gitignore` に追加する場合:
+
+```
+app/api/ai-bridge/
+public/openapi.yml
+```
+
+## 制約事項
+
+- 開発環境（`NODE_ENV=development`）でのみ動作する
+- ブラウザタブは1つのみサポート（複数タブで開いた場合、最後に接続したタブが有効）
+- スクリーンショットは `html-to-image` によるDOM→PNG変換のため、canvas/WebGL/iframe内の描画は含まれない場合がある
+- `--with-dom` オプションのDOMスキャンには `puppeteer` が必要
+
+## ライセンス
+
+MIT

@@ -1,0 +1,52 @@
+{
+  "name": "next-ai-bridge",
+  "version": "0.1.0",
+  "description": "AI-driven browser automation for Next.js - turn every UI action into an API endpoint",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./provider": {
+      "types": "./dist/client/provider.d.ts",
+      "import": "./dist/client/provider.js"
+    },
+    "./server": {
+      "types": "./dist/server/bridge-client.d.ts",
+      "import": "./dist/server/bridge-client.js"
+    }
+  },
+  "bin": {
+    "next-ai-bridge": "./dist/bin/next-ai-bridge.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "peerDependencies": {
+    "next": ">=14.0.0",
+    "react": ">=18.0.0"
+  },
+  "dependencies": {
+    "html-to-image": "^1.11.11",
+    "ws": "^8.18.0",
+    "yaml": "^2.6.1",
+    "typescript": "^5.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/ws": "^8.5.13"
+  },
+  "keywords": [
+    "nextjs",
+    "ai",
+    "browser-automation",
+    "openapi",
+    "ui-testing"
+  ],
+  "license": "MIT"
+}
